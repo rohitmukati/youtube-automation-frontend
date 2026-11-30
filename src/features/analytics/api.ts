@@ -11,6 +11,7 @@ import type {
   AnalyticsPublishing,
   AnalyticsRange,
   AnalyticsSync,
+  SyncAllResponse,
   AnalyticsTopVideo,
   AnalyticsTraffic,
   AnalyticsVideoAnalytics,
@@ -39,6 +40,10 @@ export const analyticsApi = {
   },
   async sync(id: string): Promise<AnalyticsSync> {
     const { data } = await api.post<AnalyticsSync>(`${accountPath(id)}/sync`);
+    return data;
+  },
+  async syncAll(): Promise<SyncAllResponse> {
+    const { data } = await api.post<SyncAllResponse>(`${root}/sync-all`);
     return data;
   },
   async performance(id: string, range: AnalyticsRange): Promise<AnalyticsPerformance> {

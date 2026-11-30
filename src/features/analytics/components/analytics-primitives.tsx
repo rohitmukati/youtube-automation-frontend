@@ -100,6 +100,13 @@ export function AnalyticsError({
       </Alert>
     );
   }
+  if (apiError.code === "sync_cooldown") {
+    return (
+      <Alert tone="info" title="Synced recently">
+        {apiError.message} Your stored data is up to date enough to keep using.
+      </Alert>
+    );
+  }
   if (apiError.code === "youtube_quota_exceeded") {
     return (
       <Alert tone="warning" title="YouTube daily limit reached">

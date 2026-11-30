@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { BarChart3, Table2 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -14,8 +13,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { AIReportView } from "@/features/analytics/components/ai-report-view";
+import { SyncReminderDialog } from "@/features/analytics/components/sync-reminder-dialog";
 import { PortfolioVisuals } from "@/features/analytics/components/analytics-portfolio-visuals";
-import { analyticsApi } from "@/features/analytics/api";
 import {
   AnalyticsError,
   AnalyticsLoading,
@@ -28,10 +27,11 @@ import {
   useAnalyticsOverview,
   useCreatePortfolioReport,
   useDeleteAIReport,
+  useSyncAllChannels,
 } from "@/features/analytics/hooks";
 import { getErrorMessage, toApiError } from "@/lib/api/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { queryKeys } from "@/lib/query-keys";
+import { formatWait, msUntil, useNow } from "@/lib/sync-cooldown";
 import type { AIReport, AILanguage } from "@/types/api";
 
 type PortfolioTab = "table" | "visuals";
@@ -41,7 +41,6 @@ type SortField =
 
 export function AnalyticsPortfolio() {
   const query = useAnalyticsOverview();
-  const queryClient = useQueryClient();
   const create = useCreatePortfolioReport();
   const savedReports = useAIReports({ report_type: "portfolio", limit: 20, offset: 0 });
   const deleteReport = useDeleteAIReport();
@@ -49,7 +48,8 @@ export function AnalyticsPortfolio() {
   const [tab, setTab] = React.useState<PortfolioTab>("table");
   const [language, setLanguage] = useAILanguage();
   const [days, setDays] = React.useState(28);
-  const [syncingChannels, setSyncingChannels] = React.useState(false);
+  const syncAll = useSyncAllChannels();
+  const syncingChannels = syncAll.isPending;
   const [activeReport, setActiveReport] = React.useState<AIReport | null>(null);
   const [reportId, setReportId] = React.useState("");
   const fetchedReport = useAIReport(activeReport ? "" : reportId);
@@ -57,6 +57,32 @@ export function AnalyticsPortfolio() {
   const report = activeReport ?? fetchedReport.data;
   const aiError = create.error ? toApiError(create.error) : null;
   const aiUnavailable = aiError?.code === "ai_not_configured";
+
+  const channelList = query.data?.channels;
+  const syncable = (channelList ?? []).filter(
+    (channel) =>
+      !channel.needs_reconnect &&
+      channel.sync.status !== "running" &&
+      channel.sync.can_sync !== false,
+  );
+  const nextAllowed = (channelList ?? [])
+    .filter((channel) => !channel.needs_reconnect && channel.sync.status !== "running")
+    .map((channel) => channel.sync.next_sync_allowed_at)
+    .filter((value): value is string => Boolean(value))
+    .sort()[0];
+  const cooldownNow = useNow(Boolean(nextAllowed));
+  const cooldownMs = syncable.length === 0 ? msUntil(nextAllowed, cooldownNow) : 0;
+  const anyRunning = (channelList ?? []).some((channel) => channel.sync.status === "running");
+  const staleChannels = (channelList ?? [])
+    .filter(
+      (channel) =>
+        !channel.needs_reconnect && channel.sync.status !== "running" && channel.sync.is_stale,
+    )
+    .map((channel) => ({
+      id: channel.account_id,
+      title: channel.channel_title,
+      lastSyncedAt: channel.sync.last_synced_at,
+    }));
 
   function generate(force = false) {
     create.mutate(
@@ -81,34 +107,30 @@ export function AnalyticsPortfolio() {
   }
 
   async function syncPortfolioChannels() {
-    const channels =
-      query.data?.channels.filter(
-        (channel) => !channel.needs_reconnect && channel.sync.status !== "running",
-      ) ?? [];
-    if (channels.length === 0) {
-      toast.error("No channels are available to sync. Reconnect any channels that need attention.");
-      return;
-    }
-    setSyncingChannels(true);
-    const failures: string[] = [];
-    for (const channel of channels) {
-      try {
-        const syncResult = await analyticsApi.sync(channel.account_id);
-        if (syncResult.status === "failed") {
-          failures.push(
-            `${channel.channel_title}: ${syncResult.error || "The channel sync failed."}`,
-          );
-        }
-      } catch (error) {
-        failures.push(`${channel.channel_title}: ${getErrorMessage(error)}`);
+    try {
+      const result = await syncAll.mutateAsync();
+      const started = result.started.length;
+      const waiting = result.skipped.filter((item) => item.result === "cooldown").length;
+      const reconnect = result.skipped.filter((item) => item.result === "needs_reconnect").length;
+      const failed = result.skipped.filter((item) => item.result === "failed_to_start").length;
+      const notes = [
+        waiting > 0 ? `${waiting} synced recently (one sync per channel every 3 hours)` : "",
+        reconnect > 0 ? `${reconnect} need to be reconnected` : "",
+        failed > 0 ? `${failed} could not be started, try again` : "",
+      ].filter(Boolean);
+      if (started > 0) {
+        toast.success(
+          `Sync started for ${started} ${started === 1 ? "channel" : "channels"}.${
+            notes.length ? ` Skipped: ${notes.join(", ")}.` : ""
+          }`,
+        );
+      } else if (notes.length > 0) {
+        toast.info(`Nothing to sync right now: ${notes.join(", ")}.`);
+      } else {
+        toast.info("Your channels are already syncing.");
       }
-    }
-    await queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
-    setSyncingChannels(false);
-    if (failures.length > 0) {
-      toast.error(failures.join(" "));
-    } else {
-      toast.success("Channel syncs started.");
+    } catch (error) {
+      toast.error(getErrorMessage(error));
     }
   }
 
@@ -131,6 +153,12 @@ export function AnalyticsPortfolio() {
 
   return (
     <div className="portfolio-ambient flex flex-col gap-6">
+      <SyncReminderDialog
+        channels={staleChannels}
+        syncing={syncingChannels}
+        storageKey="hubbly:sync-reminder:all"
+        onSync={syncPortfolioChannels}
+      />
       {query.isError ? (
         <AnalyticsError error={query.error} retry={() => void query.refetch()} />
       ) : null}
@@ -167,6 +195,21 @@ export function AnalyticsPortfolio() {
                 ))}
               </select>
             </label>
+            <Button
+              variant="outline"
+              loading={syncingChannels}
+              disabled={syncable.length === 0}
+              title="Each channel can be synced once every 3 hours."
+              onClick={() => void syncPortfolioChannels()}
+            >
+              {syncable.length > 0 || syncingChannels
+                ? "Sync all channels"
+                : cooldownMs > 0
+                  ? `Sync all again in ${formatWait(cooldownMs)}`
+                  : anyRunning
+                    ? "Syncing…"
+                    : "Sync all channels"}
+            </Button>
             {!aiUnavailable ? (
               <Button loading={create.isPending} onClick={() => generate(false)}>
                 AI portfolio review
@@ -435,7 +478,13 @@ function ChannelFlags({
   channel: {
     needs_reconnect: boolean;
     analytics_enabled: boolean;
-    sync: { status: string; last_synced_at: string | null; is_stale: boolean };
+    sync: {
+      status: string;
+      last_synced_at: string | null;
+      is_stale: boolean;
+      can_sync?: boolean;
+      next_sync_allowed_at?: string | null;
+    };
   };
 }) {
   return (

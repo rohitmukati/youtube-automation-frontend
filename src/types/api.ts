@@ -193,6 +193,15 @@ export interface MediaState {
   upload: MediaUploadInfo | null;
 }
 
+/** Why a waiting channel has not started yet (only set while it is waiting). */
+export type TargetWaitingReason =
+  | "waiting_for_worker"
+  | "channel_busy"
+  | "job_limit"
+  | "retry_scheduled"
+  | "quota_wait"
+  | "file_not_ready";
+
 export interface UploadTarget {
   id: UUID;
   account_id: UUID | null;
@@ -204,8 +213,13 @@ export interface UploadTarget {
   progress_percent: number;
   attempts: number;
   bytes_confirmed: number;
+  /** Size of the video, the same for every channel of one upload. */
+  bytes_total?: number;
   max_attempts: number;
   next_attempt_at: string | null;
+  /** Place in the worker queue (1 = next). Only set while the channel is waiting. */
+  queue_position?: number | null;
+  waiting_reason?: TargetWaitingReason | null;
   youtube_video_id: string | null;
   youtube_url: string | null;
   thumbnail_status: ThumbnailStatus;
@@ -231,6 +245,11 @@ export interface UploadJobSummary {
   failed_count: number;
   cancelled_count: number;
   active_count: number;
+  /** active_count = uploading_count + waiting_count */
+  uploading_count?: number;
+  waiting_count?: number;
+  /** Whole upload progress, 0-100. */
+  overall_percent?: number;
   created_at: string;
   updated_at: string;
 }
@@ -294,7 +313,32 @@ export interface AnalyticsSync {
   last_synced_at: string | null;
   videos_synced: number;
   error: string | null;
+  /** No sync for 12 hours (or never): the UI reminds the user to sync. */
   is_stale: boolean;
+  /** False while a sync runs or the channel was synced less than 3 hours ago. */
+  can_sync?: boolean;
+  /** When the next sync is allowed. null = now (or a sync is running). */
+  next_sync_allowed_at?: string | null;
+}
+
+export type SyncAllResult =
+  | "started"
+  | "running"
+  | "cooldown"
+  | "needs_reconnect"
+  | "failed_to_start";
+
+export interface SyncAllItem {
+  account_id: UUID;
+  channel_title: string;
+  result: SyncAllResult;
+  next_sync_allowed_at: string | null;
+}
+
+export interface SyncAllResponse {
+  started: SyncAllItem[];
+  skipped: SyncAllItem[];
+  next_sync_allowed_at: string | null;
 }
 
 export interface AnalyticsChannel {

@@ -57,8 +57,10 @@ import {
 } from "@/features/analytics/hooks";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getErrorMessage } from "@/lib/api/errors";
+import { SyncReminderDialog } from "@/features/analytics/components/sync-reminder-dialog";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { queryKeys } from "@/lib/query-keys";
+import { formatWait, msUntil, useNow } from "@/lib/sync-cooldown";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnalyticsMetrics, AnalyticsRange, AnalyticsVideoSort } from "@/types/api";
 
@@ -129,19 +131,29 @@ export function AnalyticsDashboard() {
         ? {}
         : { days };
 
+  // Syncing is manual (3 hour limit per channel). The only automatic start left is a safety
+  // net for a channel that was never synced at all (the sync normally starts when the
+  // channel is connected). A stale or failed channel is never re-synced automatically.
   React.useEffect(() => {
     if (!channel.data || channel.data.needs_reconnect || attemptedAutoSync.current === accountId)
       return;
     attemptedAutoSync.current = accountId;
+    const first = channel.data.sync;
     if (
-      channel.data.sync.status !== "running" &&
-      (!channel.data.has_data || channel.data.sync.is_stale)
+      !channel.data.has_data &&
+      first.status === "idle" &&
+      !first.last_synced_at &&
+      first.can_sync !== false
     ) {
       startSync.mutate();
     }
   }, [accountId, channel.data, startSync]);
 
   const activeSync = sync.data ?? channel.data?.sync;
+  const nextSyncAt = activeSync?.next_sync_allowed_at ?? null;
+  const cooldownNow = useNow(Boolean(nextSyncAt));
+  const cooldownMs = activeSync?.status === "running" ? 0 : msUntil(nextSyncAt, cooldownNow);
+  const syncCoolingDown = cooldownMs > 0;
   const previousSyncStatus = React.useRef(activeSync?.status);
   React.useEffect(() => {
     if (activeSync?.status === "completed" && previousSyncStatus.current !== "completed") {
@@ -219,6 +231,25 @@ export function AnalyticsDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
+      <SyncReminderDialog
+        channels={
+          !data.needs_reconnect &&
+          activeSync?.status !== "running" &&
+          activeSync?.is_stale &&
+          activeSync.can_sync !== false
+            ? [
+                {
+                  id: accountId,
+                  title: data.channel_title,
+                  lastSyncedAt: activeSync.last_synced_at,
+                },
+              ]
+            : []
+        }
+        syncing={startSync.isPending}
+        storageKey={`hubbly:sync-reminder:${accountId}`}
+        onSync={() => startSync.mutateAsync().catch(() => undefined)}
+      />
       {channel.isError ? (
         <AnalyticsError
           error={channel.error}
@@ -235,10 +266,17 @@ export function AnalyticsDashboard() {
             <Button
               variant="outline"
               loading={startSync.isPending}
-              disabled={data.needs_reconnect || activeSync?.status === "running"}
+              disabled={
+                data.needs_reconnect || activeSync?.status === "running" || syncCoolingDown
+              }
+              title={
+                syncCoolingDown
+                  ? `A channel can be synced once every 3 hours. Available again at ${formatDateTime(nextSyncAt)}.`
+                  : undefined
+              }
               onClick={() => startSync.mutate()}
             >
-              Sync now
+              {syncCoolingDown ? `Sync again in ${formatWait(cooldownMs)}` : "Sync now"}
             </Button>
             <label className="text-body flex items-center gap-2 text-sm">
               Date range
@@ -340,8 +378,13 @@ export function AnalyticsDashboard() {
           tone="danger"
           title="Channel sync failed"
           action={
-            <Button size="sm" variant="outline" onClick={() => startSync.mutate()}>
-              Retry
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={syncCoolingDown}
+              onClick={() => startSync.mutate()}
+            >
+              {syncCoolingDown ? `Retry in ${formatWait(cooldownMs)}` : "Retry"}
             </Button>
           }
         >

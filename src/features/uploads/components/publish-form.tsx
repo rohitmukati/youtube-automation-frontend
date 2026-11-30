@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarClock, CircleCheck, Film, ImageIcon, Send, Sparkles, X } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -25,12 +26,13 @@ import { ChannelPicker } from "@/features/uploads/components/channel-picker";
 import { UnfinishedUploadsBanner } from "@/features/uploads/components/unfinished-uploads-banner";
 import { takePendingVideo } from "@/features/uploads/file-handoff";
 import {
-  useCreateDirectUpload,
+  useCreateUpload,
   useGenerateChannelMetadata,
   useQuota,
   useUpload,
 } from "@/features/uploads/hooks";
 import { publishSchema, type PublishValues } from "@/features/uploads/schemas";
+import { uploadManager } from "@/features/uploads/upload-manager";
 import { LANGUAGES, YOUTUBE_CATEGORIES } from "@/features/uploads/status";
 import { validateVideoFile, VIDEO_ACCEPT } from "@/features/uploads/video-file";
 import { toApiError } from "@/lib/api/errors";
@@ -38,7 +40,7 @@ import { applyServerErrors } from "@/lib/forms";
 import { cn, formatBytes, pluralize, toLocalInputValue } from "@/lib/utils";
 import type {
   ChannelUploadMetadata,
-  DirectUploadRequest,
+  CreateUploadRequest,
   PrivacyStatus,
   StorageFile,
 } from "@/types/api";
@@ -84,7 +86,8 @@ export function PublishForm() {
 
   const accountsQuery = useAccounts();
   const quotaQuery = useQuota();
-  const create = useCreateDirectUpload();
+  const create = useCreateUpload();
+  const queryClient = useQueryClient();
   const generateMetadata = useGenerateChannelMetadata();
   const againQuery = useUpload(againId ?? "", Boolean(againId));
 
@@ -98,7 +101,8 @@ export function PublishForm() {
   const [copiedFrom, setCopiedFrom] = React.useState(false);
   const [channelMetadata, setChannelMetadata] = React.useState<Record<string, ChannelUploadMetadata>>({});
 
-  // The form is locked while the backend receives and processes the direct upload.
+  // The form is locked only while the server registers the upload. The video itself is
+  // then sent from this browser straight to cloud storage (see upload-manager).
   const locked = create.isPending;
 
   const form = useForm<PublishValues>({
@@ -178,7 +182,8 @@ export function PublishForm() {
     if (overQuota || locked || !file) return;
     const clientRequestId = requestId ?? newRequestId();
     if (!requestId) setRequestId(clientRequestId);
-    const request: DirectUploadRequest = {
+    const request: CreateUploadRequest = {
+      file: { name: file.name, size_bytes: file.size, content_type: file.type || null },
       client_request_id: clientRequestId,
       account_ids: data.accountIds,
       title: data.title.trim(),
@@ -195,38 +200,37 @@ export function PublishForm() {
         .map((accountId) => channelMetadata[accountId])
         .filter((item): item is ChannelUploadMetadata => Boolean(item)),
     };
-    create.mutate(
-      { file, payload: request },
-      {
-        onSuccess: (job) => {
-          setRequestId(null);
-          router.push(`/uploads/${job.id}`);
-        },
-        onError: (error) => {
-          const apiError = toApiError(error);
-          if (apiError.status !== 0) setRequestId(null);
-          const { handled } = applyServerErrors(error, form.setError, {
-            title: "title",
-            description: "description",
-            tags: "tags",
-            publish_at: "publishAt",
-            account_ids: "accountIds",
-            thumbnail_file_id: "thumbnailFileId",
-          });
-          if (handled) return;
-          if (
-            apiError.code === "google_credentials_missing" ||
-            apiError.code === "google_credentials_invalid"
-          ) {
-            toast.error(apiError.message, {
-              action: { label: "Open settings", onClick: () => router.push("/accounts?oauth=1") },
-            });
-            return;
-          }
-          toast.error(apiError.message);
-        },
+    create.mutate(request, {
+      onSuccess: ({ job, upload }) => {
+        setRequestId(null);
+        // The browser sends the video to cloud storage; the progress shows on the detail page.
+        uploadManager.start(job.id, file, upload, queryClient);
+        router.push(`/uploads/${job.id}`);
       },
-    );
+      onError: (error) => {
+        const apiError = toApiError(error);
+        if (apiError.status !== 0) setRequestId(null);
+        const { handled } = applyServerErrors(error, form.setError, {
+          title: "title",
+          description: "description",
+          tags: "tags",
+          publish_at: "publishAt",
+          account_ids: "accountIds",
+          thumbnail_file_id: "thumbnailFileId",
+        });
+        if (handled) return;
+        if (
+          apiError.code === "google_credentials_missing" ||
+          apiError.code === "google_credentials_invalid"
+        ) {
+          toast.error(apiError.message, {
+            action: { label: "Open settings", onClick: () => router.push("/accounts?oauth=1") },
+          });
+          return;
+        }
+        toast.error(apiError.message);
+      },
+    });
   }
 
   const description = values.description;

@@ -11,6 +11,11 @@ export function useAnalyticsOverview() {
     queryKey: queryKeys.analytics.overview(),
     queryFn: analyticsApi.overview,
     staleTime: 3 * 60_000,
+    // While any channel is syncing, follow its progress.
+    refetchInterval: (query) =>
+      query.state.data?.channels.some((channel) => channel.sync.status === "running")
+        ? 4_000
+        : false,
   });
 }
 
@@ -40,6 +45,21 @@ export function useStartAnalyticsSync(accountId: string) {
     onSuccess: async (sync) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.analytics.sync(accountId) });
       queryClient.setQueryData(queryKeys.analytics.sync(accountId), sync);
+    },
+    // A 429 sync_cooldown means our copy of next_sync_allowed_at was outdated.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.analytics.sync(accountId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.analytics.channel(accountId) });
+    },
+  });
+}
+
+export function useSyncAllChannels() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: analyticsApi.syncAll,
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
     },
   });
 }

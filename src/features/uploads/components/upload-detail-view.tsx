@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Clock, ExternalLink, RotateCcw } from "lucide-react";
+import { ArrowLeft, Ban, Clock, ExternalLink, Hourglass, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Alert } from "@/components/ui/alert";
@@ -16,17 +16,28 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ResumeUploadControl } from "@/features/uploads/components/resume-upload-control";
 import { JobStatusBadge, TargetStatusBadge } from "@/features/uploads/components/status-badge";
 import { UploadProgressPanel } from "@/features/uploads/components/upload-progress-panel";
-import { useCancelUpload, useRetryUpload, useUpload } from "@/features/uploads/hooks";
+import {
+  useCancelUpload,
+  useRetryUpload,
+  useUpload,
+  useUploadLive,
+} from "@/features/uploads/hooks";
 import {
   canCancel,
   canRetry,
   describeHoursLeft,
   fileRemovedForRetry,
   hoursLeft,
+  isJobFinished,
   isMediaAvailable,
   needsFileToResume,
 } from "@/features/uploads/rules";
-import { categoryLabel, errorHints, thumbnailStatusLabel } from "@/features/uploads/status";
+import {
+  categoryLabel,
+  errorHints,
+  thumbnailStatusLabel,
+  waitingReasonLabel,
+} from "@/features/uploads/status";
 import { uploadManager, useUploadSession } from "@/features/uploads/upload-manager";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { formatBytes, pluralize } from "@/lib/utils";
@@ -43,10 +54,15 @@ function overallProgress(job: UploadJobDetail): number {
   return total / job.targets.length;
 }
 
-function TargetRow({ target }: { target: UploadTarget }) {
+function TargetRow({ target, totalBytes }: { target: UploadTarget; totalBytes: number }) {
   const inFlight = target.status === "uploading";
   const quotaPaused = target.status === "retrying" && target.error_code === "quota_exceeded";
   const thumbLabel = thumbnailStatusLabel[target.thumbnail_status];
+  const waiting = target.status === "pending" || target.status === "retrying";
+  const size = target.bytes_total || totalBytes;
+  const sentBytes = Math.min(target.bytes_confirmed, size);
+  const waitingText =
+    waiting && target.waiting_reason ? waitingReasonLabel[target.waiting_reason] : null;
 
   return (
     <li className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0">
@@ -67,16 +83,34 @@ function TargetRow({ target }: { target: UploadTarget }) {
       </div>
 
       {inFlight ? (
-        <div className="flex items-center gap-3">
-          <Progress
-            value={target.progress_percent}
-            className="flex-1"
-            label={`Upload progress for ${target.account_nickname}`}
-          />
-          <span className="text-muted-foreground w-10 text-right text-[13px] tabular-nums">
-            {Math.round(target.progress_percent)}%
-          </span>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-3">
+            <Progress
+              value={target.progress_percent}
+              className="flex-1"
+              label={`Upload progress for ${target.account_nickname}`}
+            />
+            <span className="text-muted-foreground w-10 text-right text-[13px] tabular-nums">
+              {Math.round(target.progress_percent)}%
+            </span>
+          </div>
+          <p className="text-muted-foreground text-[13px] tabular-nums">
+            Uploading now
+            {size > 0 ? ` · ${formatBytes(sentBytes)} of ${formatBytes(size)}` : ""}
+          </p>
         </div>
+      ) : null}
+
+      {waiting && (waitingText || target.queue_position) ? (
+        <p className="text-muted-foreground inline-flex flex-wrap items-center gap-x-2 text-[13px]">
+          <Hourglass className="size-3.5" aria-hidden />
+          {target.queue_position ? (
+            <span className="text-foreground font-medium tabular-nums">
+              #{target.queue_position} in queue
+            </span>
+          ) : null}
+          {waitingText ? <span>{waitingText}</span> : null}
+        </p>
       ) : null}
 
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
@@ -133,6 +167,8 @@ export function UploadDetailView({ id }: { id: string }) {
   const cancel = useCancelUpload(id);
   const queryClient = useQueryClient();
   const session = useUploadSession(id);
+  // Live updates through the server stream; polling in useUpload is the fallback.
+  useUploadLive(id, job ? !isJobFinished(job) : false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
 
   const back = (
@@ -195,6 +231,10 @@ export function UploadDetailView({ id }: { id: string }) {
   const fileStored = job.failed_count > 0 && isMediaAvailable(job);
   const hours = hoursLeft(job);
   const progress = overallProgress(job);
+  const uploadingNow = job.targets.filter((target) => target.status === "uploading").length;
+  const waitingCount = job.targets.filter(
+    (target) => target.status === "pending" || target.status === "retrying",
+  ).length;
 
   return (
     <div className="flex flex-col gap-6 sm:gap-8">
@@ -295,10 +335,11 @@ export function UploadDetailView({ id }: { id: string }) {
               }
               label="Overall progress"
             />
-            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">
               <Detail label="Channels">{job.total_channels}</Detail>
               <Detail label="Published">{job.done_count}</Detail>
-              <Detail label="In progress">{job.active_count}</Detail>
+              <Detail label="Uploading now">{uploadingNow}</Detail>
+              <Detail label="Waiting in queue">{waitingCount}</Detail>
               <Detail label="Failed or cancelled">{job.failed_count + job.cancelled_count}</Detail>
             </dl>
           </CardBody>
@@ -311,7 +352,7 @@ export function UploadDetailView({ id }: { id: string }) {
           <CardBody>
             <ul className="divide-border divide-y">
               {job.targets.map((target) => (
-                <TargetRow key={target.id} target={target} />
+                <TargetRow key={target.id} target={target} totalBytes={job.source_size_bytes} />
               ))}
             </ul>
           </CardBody>

@@ -1,4 +1,9 @@
-import type { ThumbnailStatus, UploadJobStatus, UploadTargetStatus } from "@/types/api";
+import type {
+  TargetWaitingReason,
+  ThumbnailStatus,
+  UploadJobStatus,
+  UploadTargetStatus,
+} from "@/types/api";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info";
 
@@ -25,6 +30,16 @@ export const targetStatusMeta: Record<UploadTargetStatus, StatusMeta> = {
   done: { label: "Published", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+/** Short sentence for a channel that is waiting. */
+export const waitingReasonLabel: Record<TargetWaitingReason, string> = {
+  waiting_for_worker: "In the queue, starts as soon as a slot is free",
+  channel_busy: "Waiting: another video is uploading to this channel",
+  job_limit: "Waiting for the other channels of this video to finish",
+  retry_scheduled: "Will try again shortly",
+  quota_wait: "Paused until the daily YouTube limit resets",
+  file_not_ready: "Waiting for the video to finish uploading",
 };
 
 export const thumbnailStatusLabel: Record<ThumbnailStatus, string | null> = {
