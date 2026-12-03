@@ -1,0 +1,90 @@
+name: Deploy development
+
+# Every push to the development branch: lint, typecheck, test, build the image, push it to
+# ECR (tag = commit SHA) and roll the ECS "web" service. main is never deployed.
+on:
+  push:
+    branches: [development]
+
+# One deploy at a time; a newer push waits for the running one instead of cancelling it.
+concurrency:
+  group: deploy-dev-frontend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: hubbly-frontend-development
+  ECS_CLUSTER: hubbly-dev
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    # The environment holds AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY and only allows the
+    # development branch. If you stored the keys as repository secrets, this still works.
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check repository variables
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+        run: |
+          missing=0
+          for v in NEXT_PUBLIC_API_URL NEXT_PUBLIC_APP_URL; do
+            if [ -z "${!v}" ]; then echo "::error::GitHub variable $v is empty (Settings > Secrets and variables > Actions > Variables)"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # NEXT_PUBLIC_* values are baked into the JavaScript at build time.
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_APP_URL=${{ vars.NEXT_PUBLIC_APP_URL }}
+            NEXT_PUBLIC_APP_NAME=${{ vars.NEXT_PUBLIC_APP_NAME || 'Reelcast' }}
+            NEXT_PUBLIC_SUPPORT_EMAIL=${{ vars.NEXT_PUBLIC_SUPPORT_EMAIL || 'support@example.com' }}
+            NEXT_PUBLIC_MAX_VIDEO_MB=${{ vars.NEXT_PUBLIC_MAX_VIDEO_MB || '50' }}
+            NEXT_PUBLIC_MAX_IMAGE_MB=${{ vars.NEXT_PUBLIC_MAX_IMAGE_MB || '10' }}
+            NEXT_PUBLIC_API_SKIP_NGROK_WARNING=false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Register task definition and update the web service
+        run: deploy/ecs/deploy.sh "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"

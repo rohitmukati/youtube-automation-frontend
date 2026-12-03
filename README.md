@@ -70,6 +70,6 @@ Each feature folder holds its own `api.ts`, `hooks.ts` and components.
 ## Deployment
 
 - **Vercel**: import the repo and set the environment variables above.
-- **Docker**: `docker build --build-arg NEXT_PUBLIC_API_URL=https://api.example.com/api/v1 --build-arg NEXT_PUBLIC_APP_URL=https://app.example.com -t reelcast-frontend .` then `docker run -p 3000:3000 reelcast-frontend`. `NEXT_PUBLIC_*` values are baked in at build time.
+- **Docker** (see `docker-compose.yml`): `docker compose up -d --build`, then open http://localhost:3000. `NEXT_PUBLIC_*` values are baked in at build time, so change them in `.env` and rebuild. `API_INTERNAL_URL` (runtime, server only) is the address the Next server uses to reach the backend; it defaults to `http://host.docker.internal:8000/api/v1` for a backend on the same machine. In production set `NEXT_PUBLIC_API_URL`/`NEXT_PUBLIC_APP_URL` to the real domains and `API_INTERNAL_URL=` (empty). Plain build: `docker build --build-arg NEXT_PUBLIC_API_URL=https://api.example.com/api/v1 --build-arg NEXT_PUBLIC_APP_URL=https://app.example.com -t reelcast-frontend .`
 
 The legal pages in `src/features/legal` are starting templates. Have them reviewed for your jurisdiction and update the contact email before launch.

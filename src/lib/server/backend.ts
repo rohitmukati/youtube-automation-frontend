@@ -15,7 +15,7 @@ export function errorBody(code: string, message: string): ApiErrorBody {
 
 export async function callBackend<T>(path: string, body?: unknown): Promise<BackendResult<T>> {
   try {
-    const response = await fetch(`${env.apiUrl}${path}`, {
+    const response = await fetch(`${env.internalApiUrl ?? env.apiUrl}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

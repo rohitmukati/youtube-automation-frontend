@@ -1,0 +1,29 @@
+# Frontend (Next.js) in Docker.
+#   docker compose up -d --build     build and start
+#   docker compose logs -f web       logs
+#   docker compose stop              stop
+#
+# NEXT_PUBLIC_* are read at BUILD time (from .env or the shell): change them, then rebuild.
+services:
+  web:
+    image: hubbly-frontend:latest
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Reelcast}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_API_SKIP_NGROK_WARNING: ${NEXT_PUBLIC_API_SKIP_NGROK_WARNING:-false}
+        NEXT_PUBLIC_SUPPORT_EMAIL: ${NEXT_PUBLIC_SUPPORT_EMAIL:-support@example.com}
+        NEXT_PUBLIC_MAX_VIDEO_MB: ${NEXT_PUBLIC_MAX_VIDEO_MB:-50}
+        NEXT_PUBLIC_MAX_IMAGE_MB: ${NEXT_PUBLIC_MAX_IMAGE_MB:-10}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      # Server-side address of the backend. The browser uses NEXT_PUBLIC_API_URL; from inside
+      # this container "localhost" is the container itself, so a backend on the same machine
+      # is reached through host.docker.internal. Production: set API_INTERNAL_URL= (empty).
+      API_INTERNAL_URL: ${API_INTERNAL_URL-http://host.docker.internal:8000/api/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
