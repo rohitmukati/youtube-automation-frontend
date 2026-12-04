@@ -13,7 +13,10 @@
       "essential": true,
       "stopTimeout": 30,
       "portMappings": [{ "containerPort": 3000, "protocol": "tcp" }],
-      "environment": [],
+      "environment": [
+        { "name": "HOSTNAME", "value": "0.0.0.0" },
+        { "name": "PORT", "value": "3000" }
+      ],
       "healthCheck": {
         "command": ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"],
         "interval": 30,
