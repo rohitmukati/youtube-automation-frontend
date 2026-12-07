@@ -27,6 +27,7 @@ Requires Node.js 20.9 or newer (`.nvmrc` pins 22).
 
 Values are validated at startup in `src/config/env.ts`.
 
+
 ## Backend requirements
 
 In the backend's `app/config.py`:
