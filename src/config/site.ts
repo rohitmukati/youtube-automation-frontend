@@ -7,5 +7,5 @@ export const siteConfig = {
     "Publish one video to every YouTube channel you manage. Connect accounts, keep your media in one library, and track every upload live.",
   supportEmail: env.supportEmail,
   legalEntity: env.appName,
-  legalUpdatedAt: "2026-10-18",
+  legalUpdatedAt: "2026-12-07",
 } as const;

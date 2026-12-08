@@ -20,7 +20,7 @@ export const termsSections: LegalSection[] = [
     blocks: [
       {
         type: "p",
-        text: `${name} lets you connect YouTube channels that you own or are authorised to manage, store media in a private library, and publish videos to several channels at once. Features may change, and we may add or remove functionality over time.`,
+        text: `${name} lets you connect YouTube channels that you own or are authorised to manage, store media in a private library, publish videos to several channels at once, and view analytics and AI-generated insights about your channels. Features may change, and we may add or remove functionality over time.`,
       },
     ],
   },
@@ -47,7 +47,7 @@ export const termsSections: LegalSection[] = [
         items: [
           "The service uses YouTube API Services. By using it you also agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms) and the Google Privacy Policy (https://policies.google.com/privacy).",
           "You may connect only channels you own or have permission to manage, and you must comply with YouTube's policies, including its Community Guidelines and copyright rules.",
-          "You can revoke our access to your Google account at any time through your Google Account permissions page.",
+          "What we access in your Google account, and why, is described in our Privacy Policy. You can revoke our access at any time through your Google Account permissions page (https://myaccount.google.com/permissions) or by disconnecting the account in the app.",
           `${name} is an independent service and is not affiliated with, sponsored by or endorsed by YouTube or Google.`,
         ],
       },
@@ -68,6 +68,20 @@ export const termsSections: LegalSection[] = [
     ],
   },
   {
+    id: "analytics-ai",
+    title: "Analytics and AI insights",
+    blocks: [
+      {
+        type: "ul",
+        items: [
+          "Analytics are taken from YouTube and shown for the channels you connect. They can be delayed, incomplete or different from what YouTube Studio shows.",
+          "AI reports are generated automatically from your channel data. They are suggestions only and may be inaccurate. We do not promise any result, such as more views, subscribers or income.",
+          "You are responsible for the decisions you make based on analytics and AI reports.",
+        ],
+      },
+    ],
+  },
+  {
     id: "acceptable-use",
     title: "Acceptable use",
     blocks: [
@@ -77,6 +91,7 @@ export const termsSections: LegalSection[] = [
         items: [
           "upload content that is unlawful, infringing, deceptive, harmful or that violates YouTube's policies;",
           "use the service to spam, to manipulate views, likes or subscribers, or to evade YouTube's limits or enforcement;",
+          "download, copy or republish content that you do not own or do not have permission to use, or use the service in any way that breaks the terms of YouTube or any other platform;",
           "attempt to access accounts, data or systems that are not yours, or to disrupt or overload the service;",
           "reverse engineer the service, or use automated means to access it other than through features we provide;",
           "resell or sublicense the service without our written permission.",
@@ -90,7 +105,7 @@ export const termsSections: LegalSection[] = [
     blocks: [
       {
         type: "p",
-        text: "We apply daily upload limits and file size limits, which are shown in the app and may change. YouTube also applies its own quotas and rules to every channel, and uploads can fail or be delayed because of them. We work to keep the service available but do not guarantee uninterrupted or error-free operation.",
+        text: "We apply daily upload limits and file size limits, which are shown in the app and may change. YouTube also applies its own quotas and rules to every channel and every Google project, and uploads or data syncs can fail or be delayed because of them. We work to keep the service available but do not guarantee uninterrupted or error-free operation.",
       },
     ],
   },
@@ -100,7 +115,7 @@ export const termsSections: LegalSection[] = [
     blocks: [
       {
         type: "p",
-        text: "You may stop using the service at any time and can disconnect your accounts and delete your files from within the app. We may suspend or end your access if you breach these Terms, if required by law or by Google or YouTube, or to protect the service and its users.",
+        text: "You may stop using the service at any time and can disconnect your accounts and delete your files from within the app. You can also ask us to delete your account and data, as described in the Privacy Policy. We may suspend or end your access if you breach these Terms, if required by law or by Google or YouTube, or to protect the service and its users.",
       },
     ],
   },
@@ -120,7 +135,7 @@ export const termsSections: LegalSection[] = [
     blocks: [
       {
         type: "p",
-        text: 'The service is provided "as is" and "as available" without warranties of any kind, whether express or implied, including merchantability, fitness for a particular purpose and non-infringement, to the fullest extent permitted by law. We do not warrant that uploads will always succeed or that the service will meet your requirements.',
+        text: 'The service is provided "as is" and "as available" without warranties of any kind, whether express or implied, including merchantability, fitness for a particular purpose and non-infringement, to the fullest extent permitted by law. We do not warrant that uploads will always succeed, that analytics or AI reports will be accurate, or that the service will meet your requirements.',
       },
     ],
   },
